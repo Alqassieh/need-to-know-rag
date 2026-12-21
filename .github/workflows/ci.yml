@@ -60,10 +60,10 @@ jobs:
         run: uv sync --locked --python 3.12
 
       - name: ruff check
-        run: uv run ruff check .
+        run: uv run ruff check . ../../seed
 
       - name: ruff format --check
-        run: uv run ruff format --check .
+        run: uv run ruff format --check . ../../seed
 
       - name: mypy --strict
         run: uv run mypy

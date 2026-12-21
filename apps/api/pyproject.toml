@@ -25,6 +25,7 @@ dev = [
     "httpx>=0.29.0",
     "mypy>=2.5.0",
     "pytest>=9.2.0",
+    "reportlab>=5.1.3",
     "ruff>=0.17.8",
 ]
 
@@ -47,16 +48,18 @@ select = ["E", "W", "F", "I", "B", "UP", "S", "SIM", "RUF", "ASYNC", "PT", "N"]
 [tool.mypy]
 strict = true
 python_version = "3.12"
-mypy_path = "src"
+mypy_path = ["src", "../../seed"]
 plugins = ["pydantic.mypy"]
-files = ["src", "tests", "migrations"]
+files = ["src", "tests", "migrations", "../../seed"]
 
 [[tool.mypy.overrides]]
-module = ["pgvector.*", "filetype.*"]
+module = ["pgvector.*", "filetype.*", "reportlab.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The Northwind seed package (seed/northwind) is imported by the seed tests.
+pythonpath = ["../../seed"]
 addopts = "-ra --strict-markers"
 
 [tool.uv]

@@ -27,7 +27,12 @@ from needtoknow.db.models import (
 )
 from needtoknow.domains.audit import append_event
 from needtoknow.domains.ingestion import storage
-from needtoknow.domains.ingestion.chunker import PageText, TextChunk, chunk_pages
+from needtoknow.domains.ingestion.chunker import (
+    PageText,
+    TextChunk,
+    chunk_pages,
+    strip_repeated_lines,
+)
 from needtoknow.domains.ingestion.embedder import Embedder
 from needtoknow.domains.ingestion.validation import ParsedCsv, UploadRejectedError, parse_csv
 from needtoknow.domains.knowledge import ALLOWED_TRANSITIONS, change_status
@@ -74,6 +79,8 @@ def _read_pdf(path: Path) -> list[PageText]:
         ]
     except PyPdfError as exc:
         raise QuarantineError("unreadable_pdf") from exc
+    # Running headers/footers (classification banners, page numbers) are noise in chunks.
+    pages = strip_repeated_lines(pages)
     if not any(p.text.strip() for p in pages):
         # e.g. a scanned PDF with no text layer.
         # TODO(phase-3): OCR.

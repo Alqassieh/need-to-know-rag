@@ -19,6 +19,9 @@ build/
 # Local uploads and model cache (settings: UPLOAD_DIR, MODEL_CACHE_DIR)
 data/
 
+# Generated demo corpus (rebuilt by `make seed`); seed/northwind/canaries.json is committed
+seed/northwind/out/
+
 # Editors / OS
 .idea/
 .vscode/

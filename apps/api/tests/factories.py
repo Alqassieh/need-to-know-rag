@@ -1,6 +1,13 @@
 """Test helpers and file builders. No extra dependencies: the PDF is written by hand."""
 
 import uuid
+from collections.abc import Callable
+from pathlib import Path
+
+from northwind.load import LoadReport, load
+from sqlalchemy.orm import Session
+
+from needtoknow.domains.ingestion.embedder import FakeEmbedder
 
 TEST_MAX_UPLOAD_BYTES = 256 * 1024
 
@@ -64,3 +71,17 @@ def sentences(prefix: str, count: int) -> list[str]:
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x00" * 64
 
 CSV_BYTES = b'region,quarter,revenue\nnorth,Q1,100\nsouth,Q1,250\neast,Q2,"1,200"\n'
+
+
+def run_load(
+    session_factory: Callable[[], Session], seed_dir: Path, upload_dir: Path
+) -> LoadReport:
+    """Seed the Northwind corpus through the real pipeline, with the fake embedder."""
+    return load(
+        session_factory,
+        seed_dir=seed_dir,
+        upload_dir=upload_dir,
+        max_upload_bytes=10 * 1024 * 1024,
+        embedder=FakeEmbedder(),
+        log=lambda _: None,
+    )
