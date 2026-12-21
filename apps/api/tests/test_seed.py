@@ -26,7 +26,18 @@ LONG_DOCS = {
     "Q3 Penetration Test Findings",
     "Q3 2026 Budget Variance Report",
 }
-TABLES = ["tenants", "users", "documents", "chunks", "datasets", "dataset_rows", "audit_events"]
+# One fixed statement (no SQL built from names): row counts of every table seeding touches.
+COUNT_ROWS = text(
+    """
+    SELECT (SELECT count(*) FROM tenants) AS tenants,
+           (SELECT count(*) FROM users) AS users,
+           (SELECT count(*) FROM documents) AS documents,
+           (SELECT count(*) FROM chunks) AS chunks,
+           (SELECT count(*) FROM datasets) AS datasets,
+           (SELECT count(*) FROM dataset_rows) AS dataset_rows,
+           (SELECT count(*) FROM audit_events) AS audit_events
+    """
+)
 
 
 @pytest.fixture
@@ -44,7 +55,7 @@ def _hashes(directory: Path) -> dict[str, str]:
 
 
 def _counts(session: Session) -> dict[str, int]:
-    return {t: session.execute(text(f"SELECT count(*) FROM {t}")).scalar_one() for t in TABLES}  # noqa: S608
+    return dict(session.execute(COUNT_ROWS).one()._mapping)
 
 
 # --- generator --------------------------------------------------------------------------

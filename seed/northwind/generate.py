@@ -15,6 +15,7 @@ Run: cd apps/api && PYTHONPATH=../../seed uv run python -m northwind.generate
 
 import csv
 import hashlib
+import html
 import io
 import json
 import random
@@ -22,7 +23,6 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
-from xml.sax.saxutils import escape
 
 from reportlab import rl_config
 from reportlab.lib.pagesizes import LETTER
@@ -769,6 +769,11 @@ def _headcount_csv(rng: random.Random) -> bytes:
 # --- rendering --------------------------------------------------------------------------
 
 
+def _markup(text: str) -> str:
+    """Escape text for reportlab's Paragraph mini-markup (&, < and >)."""
+    return html.escape(text, quote=False)
+
+
 def _render_pdf(doc: Doc, owner_name: str) -> bytes:
     styles = getSampleStyleSheet()
     marking = f"{doc.classification.upper()} - Northwind fictional demo data"
@@ -791,15 +796,15 @@ def _render_pdf(doc: Doc, owner_name: str) -> bytes:
     )
     meta = {"Owner": owner_name, "Department": doc.department, **doc.meta}
     story: list[Any] = [
-        Paragraph(escape(doc.title), styles["Title"]),
-        Paragraph(escape("  |  ".join(f"{k}: {v}" for k, v in meta.items())), styles["Italic"]),
+        Paragraph(_markup(doc.title), styles["Title"]),
+        Paragraph(_markup("  |  ".join(f"{k}: {v}" for k, v in meta.items())), styles["Italic"]),
         Spacer(1, 12),
     ]
     for index, (heading, paragraphs) in enumerate(doc.sections):
         if index in doc.breaks:
             story.append(PageBreak())
-        story.append(Paragraph(escape(heading), styles["Heading2"]))
-        story.extend(Paragraph(escape(p), styles["BodyText"]) for p in paragraphs)
+        story.append(Paragraph(_markup(heading), styles["Heading2"]))
+        story.extend(Paragraph(_markup(p), styles["BodyText"]) for p in paragraphs)
     template.build(story, onFirstPage=_decorate, onLaterPages=_decorate)
     return buf.getvalue()
 
