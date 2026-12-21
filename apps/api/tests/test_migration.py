@@ -7,7 +7,15 @@ from alembic.config import Config
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import IntegrityError
 
-EXPECTED_TABLES = {"tenants", "users", "documents", "chunks", "audit_events"}
+EXPECTED_TABLES = {
+    "tenants",
+    "users",
+    "documents",
+    "chunks",
+    "audit_events",
+    "datasets",
+    "dataset_rows",
+}
 EXPECTED_ENUMS = {
     "classification": ["public", "internal", "confidential", "restricted"],
     "integrity": ["trusted", "untrusted"],
@@ -52,7 +60,7 @@ def test_migration_creates_chunk_indexes(db: Connection) -> None:
 
 def test_alembic_version_is_head(db: Connection) -> None:
     assert db.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
-        "0001_initial"
+        "0002_ingestion"
     )
 
 
@@ -79,7 +87,7 @@ def _seed_document(db: Connection) -> dict[str, Any]:
             INSERT INTO documents (tenant_id, owner_id, title, source_type, department,
                                    classification, integrity, sha256, mime_type,
                                    size_bytes, storage_path)
-            VALUES (:t, :o, 'Q3 report', 'upload', 'finance', 'internal', 'trusted',
+            VALUES (:t, :o, 'Q3 report', 'pdf', 'finance', 'internal', 'trusted',
                     :sha, 'application/pdf', 1024, 'acme/q3.pdf')
             RETURNING id
             """
@@ -149,6 +157,37 @@ def test_deleting_a_document_deletes_its_chunks(db: Connection) -> None:
         text("SELECT count(*) FROM chunks WHERE document_id = :d"), {"d": seeded["doc_id"]}
     ).scalar_one()
     assert remaining == 0
+
+
+def test_updating_a_document_bumps_updated_at(db: Connection) -> None:
+    seeded = _seed_document(db)
+    db.execute(text("ALTER TABLE documents DISABLE TRIGGER trg_documents_set_updated_at"))
+    db.execute(
+        text("UPDATE documents SET updated_at = '2000-01-01' WHERE id = :d"),
+        {"d": seeded["doc_id"]},
+    )
+    db.execute(text("ALTER TABLE documents ENABLE TRIGGER trg_documents_set_updated_at"))
+
+    # A plain SQL update (no ORM involved) still sets updated_at.
+    db.execute(
+        text("UPDATE documents SET title = 'Q3 final' WHERE id = :d"), {"d": seeded["doc_id"]}
+    )
+
+    updated_at = db.execute(
+        text("SELECT updated_at > '2001-01-01' FROM documents WHERE id = :d"),
+        {"d": seeded["doc_id"]},
+    ).scalar_one()
+    assert updated_at is True
+
+
+def test_source_type_must_be_pdf_or_csv(db: Connection) -> None:
+    seeded = _seed_document(db)
+
+    with pytest.raises(IntegrityError, match="ck_documents_source_type"), db.begin_nested():
+        db.execute(
+            text("UPDATE documents SET source_type = 'docx' WHERE id = :d"),
+            {"d": seeded["doc_id"]},
+        )
 
 
 def test_ids_default_to_server_generated_uuids(db: Connection) -> None:

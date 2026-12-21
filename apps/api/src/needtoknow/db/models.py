@@ -12,6 +12,7 @@ from sqlalchemy import (
     Computed,
     DateTime,
     Enum,
+    FetchedValue,
     ForeignKeyConstraint,
     Index,
     Integer,
@@ -38,6 +39,11 @@ class Classification(enum.StrEnum):
 class Integrity(enum.StrEnum):
     TRUSTED = "trusted"
     UNTRUSTED = "untrusted"
+
+
+class SourceType(enum.StrEnum):
+    PDF = "pdf"
+    CSV = "csv"
 
 
 class DocumentStatus(enum.StrEnum):
@@ -112,6 +118,9 @@ class Document(Base):
         UniqueConstraint("tenant_id", "sha256"),
         CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="sha256_hex"),
         CheckConstraint("size_bytes >= 0", name="size_nonnegative"),
+        CheckConstraint("source_type IN ('pdf', 'csv')", name="source_type"),
+        # Target of the datasets FK: a dataset is always in its document's tenant.
+        UniqueConstraint("id", "tenant_id"),
         # Target of the chunks composite FK: chunk labels can never drift from the document.
         UniqueConstraint(
             "id",
@@ -145,9 +154,12 @@ class Document(Base):
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     storage_path: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = _created_at()
-    # TODO(phase-1b): DB trigger for updated_at; for now only ORM updates bump it.
+    # Set by the trg_documents_set_updated_at trigger on every UPDATE (migration 0002).
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        server_onupdate=FetchedValue(),
     )
 
 
@@ -203,7 +215,52 @@ class Chunk(Base):
     )
 
 
+class Dataset(Base):
+    """A CSV document's parsed table. Rows live in dataset_rows."""
+
+    __tablename__ = "datasets"
+    __table_args__ = (
+        UniqueConstraint("document_id"),
+        # Target of the dataset_rows FK: rows are always in their dataset's tenant.
+        UniqueConstraint("id", "tenant_id"),
+        CheckConstraint("row_count >= 0", name="row_count_nonnegative"),
+        ForeignKeyConstraint(
+            ["document_id", "tenant_id"],
+            ["documents.id", "documents.tenant_id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    document_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    columns: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    row_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = _created_at()
+
+
+class DatasetRow(Base):
+    __tablename__ = "dataset_rows"
+    __table_args__ = (
+        CheckConstraint("row_number >= 1", name="row_number_positive"),
+        ForeignKeyConstraint(
+            ["dataset_id", "tenant_id"],
+            ["datasets.id", "datasets.tenant_id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    dataset_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    # 1-based data row number; the header row is not stored as a row.
+    row_number: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    # Header name -> cell value.
+    data: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False)
+
+
 class AuditEvent(Base):
+    """Append-only (trigger in migration 0002), hash-chained by domains.audit."""
+
     __tablename__ = "audit_events"
     __table_args__ = (Index("ix_audit_events_tenant_id_ts", "tenant_id", "ts"),)
 
@@ -222,6 +279,5 @@ class AuditEvent(Base):
     details: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
-    # TODO(phase-3): compute the hash chain on insert and verify it.
     prev_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     hash: Mapped[str] = mapped_column(Text, nullable=False)
