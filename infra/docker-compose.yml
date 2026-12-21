@@ -1,6 +1,29 @@
 # Local development stack. Run from the repo root with `make up`.
 name: needtoknow
 
+# Shared by api and worker: same image, configuration and hardening.
+x-app: &app
+  build:
+    context: ../apps/api
+  environment:
+    APP_ENV: ${APP_ENV:-dev}
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-needtoknow}:${POSTGRES_PASSWORD:-needtoknow}@db:5432/${POSTGRES_DB:-needtoknow}
+    REDIS_URL: redis://redis:6379/0
+    EMBEDDER: ${EMBEDDER:-fast}
+    MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10485760}
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
 services:
   db:
     # Pinned by digest (tag kept for readability); keep in sync with .github/workflows/ci.yml.
@@ -31,26 +54,11 @@ services:
       retries: 10
 
   api:
-    build:
-      context: ../apps/api
-    environment:
-      APP_ENV: ${APP_ENV:-dev}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-needtoknow}:${POSTGRES_PASSWORD:-needtoknow}@db:5432/${POSTGRES_DB:-needtoknow}
-      REDIS_URL: redis://redis:6379/0
+    <<: *app
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    read_only: true
-    tmpfs:
-      - /tmp
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
+    volumes:
+      - uploads:/app/data/uploads
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4)"]
       interval: 10s
@@ -58,5 +66,21 @@ services:
       start_period: 10s
       retries: 5
 
+  worker:
+    <<: *app
+    command: ["arq", "needtoknow.worker.WorkerSettings"]
+    volumes:
+      - uploads:/app/data/uploads
+      # The embedding model is downloaded here on the first job and kept.
+      - models:/app/data/models
+    healthcheck:
+      test: ["CMD", "arq", "--check", "needtoknow.worker.WorkerSettings"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
+
 volumes:
   pgdata:
+  uploads:
+  models:

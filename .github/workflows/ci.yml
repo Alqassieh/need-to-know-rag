@@ -42,6 +42,8 @@ jobs:
       APP_ENV: test
       DATABASE_URL: postgresql+psycopg://needtoknow:ci-only-not-a-secret@localhost:5432/needtoknow
       REDIS_URL: redis://localhost:6379/0
+      # Never download the embedding model in CI (the test fixtures also force this).
+      EMBEDDER: fake
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

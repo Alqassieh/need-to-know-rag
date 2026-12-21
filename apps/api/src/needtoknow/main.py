@@ -10,6 +10,7 @@ from needtoknow.config import Settings, get_settings
 from needtoknow.db.redis import make_redis
 from needtoknow.db.session import make_engine, make_session_factory
 from needtoknow.errors import register_error_handlers
+from needtoknow.jobs import ArqEnqueuer
 from needtoknow.middleware import RequestIDMiddleware
 
 
@@ -19,6 +20,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
+        await app.state.enqueuer.close()
         app.state.redis.close()
         app.state.engine.dispose()
 
@@ -35,6 +37,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = make_engine(settings.database_url, settings.health_timeout_s)
     app.state.session_factory = make_session_factory(app.state.engine)
     app.state.redis = make_redis(settings.redis_url, settings.health_timeout_s)
+    app.state.enqueuer = ArqEnqueuer(settings.redis_url)
 
     app.add_middleware(RequestIDMiddleware)
     register_error_handlers(app)
