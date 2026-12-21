@@ -71,6 +71,8 @@ async def upload_document(
     uploader: Annotated[Uploader, Depends(get_identity)],
     enqueuer: Annotated[Enqueuer, Depends(get_enqueuer)],
 ) -> DocumentOut | JSONResponse:
+    # TODO(phase-2): classification chosen by the uploader must be checked against their
+    # clearance (BLP no write-down); declassification needs a separate permission.
     settings: Settings = request.app.state.settings
     request_id = getattr(request.state, "request_id", None)
 

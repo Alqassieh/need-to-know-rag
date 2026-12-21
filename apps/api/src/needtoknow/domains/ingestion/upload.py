@@ -88,6 +88,9 @@ def accept_upload(
 
     existing = _find_existing(session, uploader.tenant_id, staged.sha256)
     if existing is not None:
+        # TODO(phase-2): duplicate returns existing doc metadata even if the uploader cannot
+        # read it (existence oracle); return it only if the reference monitor allows read,
+        # otherwise a generic response.
         staged.path.unlink(missing_ok=True)
         audit("document.upload_duplicate", "allow", str(existing.id))
         return UploadResult(document=existing, created=False)

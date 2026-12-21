@@ -5,6 +5,9 @@ hash of the event before it (the empty string for the first event). Rewriting an
 or removing one from the middle, breaks every hash from that point on.
 
 audit_events is also append-only in the database (trigger in migration 0002).
+
+TODO(phase-2): deleting the newest events (tail truncation) is not detectable by the chain
+alone; anchor the head hash externally.
 """
 
 import hashlib
