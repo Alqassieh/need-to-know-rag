@@ -171,3 +171,23 @@ def test_running_the_job_again_does_nothing(
     assert len(session.scalars(select(Chunk).where(Chunk.document_id == document_id)).all()) == (
         count
     )
+
+
+def test_running_headers_and_footers_are_not_indexed(
+    api: TestClient,
+    session_factory: sessionmaker[Session],
+    session: Session,
+    upload_dir: Path,
+) -> None:
+    pages = [
+        ["CONFIDENTIAL - Acme internal", *sentences(f"Part{n}", 12), f"Page {n} of 3"]
+        for n in (1, 2, 3)
+    ]
+    document_id = _upload(api, "banners.pdf", make_pdf(pages))
+
+    assert _run_job(session_factory, upload_dir, document_id) is DocumentStatus.INDEXED
+
+    texts = session.scalars(select(Chunk.text).where(Chunk.document_id == document_id)).all()
+    assert len(texts) >= 3
+    assert not any("CONFIDENTIAL" in t or "of 3" in t for t in texts)
+    assert any("Part2 sentence number 0" in t for t in texts)

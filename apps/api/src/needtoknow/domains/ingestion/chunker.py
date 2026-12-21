@@ -1,11 +1,14 @@
 """Sentence-aware chunking of page text with overlap.
 
 Offsets are into the page's text: `page_text[chunk.char_start:chunk.char_end] == chunk.text`.
-Chunks never span pages.
+Chunks never span pages. Run strip_repeated_lines first: offsets then refer to that cleaned
+page text.
 """
 
+import math
 import re
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 DEFAULT_CHUNK_CHARS = 1200
@@ -28,6 +31,50 @@ class TextChunk:
     char_start: int
     char_end: int
     text: str
+
+
+def _line_key(line: str, page: int) -> str:
+    """Comparison key: the page's own number becomes "#", spacing and case are ignored.
+
+    Only the page number is masked, so content lines that differ in other numbers (table
+    rows, totals) never look like repeats. A printed number that differs from the PDF page
+    index (e.g. after unnumbered front matter) is not recognised.
+    """
+    # First occurrence only, as a whole word: "Page 3 of 3" on the last page must still
+    # match "Page 1 of 3", and "Part1" is not a page number.
+    masked = re.sub(rf"\b{page}\b", "#", line, count=1)
+    return " ".join(masked.split()).casefold()
+
+
+def strip_repeated_lines(pages: Sequence[PageText]) -> list[PageText]:
+    """Drop running headers and footers: lines that appear on at least half of the pages.
+
+    Needs at least 2 pages; a single page has nothing to compare against and is returned
+    as is. Page numbers are ignored when comparing, so "Page 1" on page 1 and "Page 2" on
+    page 2 count as the same line. Classification banners are noise here: the label is
+    stored as a column.
+    """
+    if len(pages) < 2:
+        return list(pages)
+    threshold = max(2, math.ceil(len(pages) / 2))
+    seen = Counter(
+        key
+        for page in pages
+        for key in {_line_key(line, page.page) for line in page.text.splitlines()}
+        if key
+    )
+    repeated = {key for key, count in seen.items() if count >= threshold}
+    if not repeated:
+        return list(pages)
+    return [
+        PageText(
+            page=p.page,
+            text="\n".join(
+                line for line in p.text.splitlines() if _line_key(line, p.page) not in repeated
+            ),
+        )
+        for p in pages
+    ]
 
 
 def _sentence_starts(text: str) -> list[int]:

@@ -20,6 +20,10 @@ class Embedder(Protocol):
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]: ...
 
+    def embed_query(self, text: str) -> list[float]:
+        """Embed a search query (some models use a different input form for queries)."""
+        ...
+
 
 class FakeEmbedder:
     """Deterministic unit vectors derived from SHA-256 of the text. Not semantic."""
@@ -40,6 +44,10 @@ class FakeEmbedder:
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         return [self._vector(t) for t in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        # Same function as for documents: a query equal to a chunk's text scores 1.0.
+        return self._vector(text)
 
 
 class FastEmbedder:
@@ -70,6 +78,12 @@ class FastEmbedder:
                 f"{self._model_name} returned {len(vectors[0])} dims; expected {self._dim}"
             )
         return vectors
+
+    def embed_query(self, text: str) -> list[float]:
+        # fastembed's model-specific query path. For bge-small-en-v1.5 it adds no instruction
+        # (v1.5 does not need one), but other models may.
+        (vector,) = list(self._load().query_embed(text))
+        return [float(x) for x in vector]
 
 
 def make_embedder(settings: Settings) -> Embedder:

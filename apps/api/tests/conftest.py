@@ -14,6 +14,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from northwind.generate import generate
 from sqlalchemy import URL, Connection, Engine, create_engine, make_url, text
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -102,6 +103,14 @@ def client(settings: Settings) -> Iterator[TestClient]:
 
 
 # --- sessions bound to the per-test transaction -----------------------------------------
+
+
+@pytest.fixture(scope="session")
+def northwind_out(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The Northwind corpus, generated once per test session into a temp dir."""
+    base = tmp_path_factory.mktemp("northwind")
+    generate(out_dir=base / "out", canaries_path=base / "canaries.json")
+    return base / "out"
 
 
 @pytest.fixture

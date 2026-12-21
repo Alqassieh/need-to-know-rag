@@ -1,0 +1,2 @@
+# Lint seed/ with the API project's ruff settings.
+extend = "../apps/api/pyproject.toml"
